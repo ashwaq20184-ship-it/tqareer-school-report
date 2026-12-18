@@ -212,15 +212,13 @@
       .ipr-sign{position:absolute;left:42px;right:42px;bottom:58px;display:grid;gap:14px;text-align:center;direction:rtl}
       .ipr-sign.ipr-three{grid-template-columns:repeat(3,1fr)}
       .ipr-sign.ipr-two{grid-template-columns:repeat(2,1fr)}
-      .ipr-sign.ipr-report-sign{position:static;left:auto;right:auto;top:auto;bottom:auto;width:100%;margin-top:22px;display:block}
-      .ipr-sign.ipr-report-sign.ipr-with-inline-evidence{display:block;direction:rtl}
+      .ipr-sign.ipr-report-sign{display:block}
       .ipr-sign-content{direction:rtl;min-width:0}
       .ipr-inline-evidence{direction:rtl;width:100%;text-align:center;margin:0 auto 14px}
       .ipr-inline-evidence-label{font-size:13px;font-weight:700;color:${title};margin-bottom:6px}
       .ipr-inline-evidence-frame{width:138px;height:138px;margin:0 auto;border:1.5px solid #c7c7c7;border-radius:8px;padding:7px;background:#fff;display:flex;align-items:center;justify-content:center}
       .ipr-inline-evidence-frame img{display:block;width:100%;height:100%;object-fit:contain;background:#fff}
       .ipr-inline-evidence-caption{margin-top:5px;font-size:11.5px;line-height:1.35;color:#333;font-weight:500;max-height:31px;overflow:hidden}
-      .ipr-signature-only-page .ipr-table{top:650px}
       .ipr-preparer-row{text-align:right;padding:0 8px 12px 8px;white-space:nowrap}
       .ipr-preparer-row .ipr-sign-label{display:inline;margin:0 0 0 6px}
       .ipr-preparer-row .ipr-sign-name{display:inline}
@@ -245,8 +243,8 @@
       .ipr-card.ipr-square.ipr-cap .ipr-media{width:205px;height:205px;margin:7px auto}
       .ipr-card.ipr-portrait .ipr-media{width:168px;height:250px;margin:0 auto}
       .ipr-card.ipr-portrait.ipr-cap .ipr-media{width:148px;height:220px;margin:0 auto}
-      .ipr-media.ipr-media-empty{width:100%;height:250px}
-      .ipr-card.ipr-cap .ipr-media.ipr-media-empty{height:220px}
+      .ipr-card:last-child:nth-child(odd){grid-column:1/-1;width:calc(50% - 11px);justify-self:center}
+      .ipr-grid.ipr-one-row{top:429px}
       .ipr-caption{width:100%;border-top:1px solid #ddd;margin-top:7px;padding-top:6px;text-align:center;font-size:13px;line-height:1.4;font-weight:500;color:#222}
       .ipr-e-signline{position:absolute;left:45px;right:45px;bottom:69px;border-top:1px solid #d0d0d0;padding-top:13px}
     `;
@@ -303,13 +301,7 @@
     const wrap=document.createElement('div');
     wrap.className='ipr-sign ipr-report-sign';
     wrap.innerHTML=approvalTailHtml(d);
-    const host=page.querySelector('.ipr-table');
-    if(host)host.appendChild(wrap);else page.appendChild(wrap);
-  }
-
-  function positionSignaturesAfterTable(page){
-    // التوقيعات داخل تدفق .ipr-table مباشرة؛ لا حاجة لأي قياس مرتبط بحجم شاشة الجهاز.
-    return;
+    page.appendChild(wrap);
   }
 
   function tableBottom(page){
@@ -324,7 +316,7 @@
     if(signature){
       const signHeight=Math.max(signature.offsetHeight,52);
       // الجدول + 22px فراغ + التوقيعات يجب أن تبقى فوق الشريط السفلي.
-      return Math.floor(CSS_H-48-signHeight-22);
+      return Math.floor(CSS_H-58-signHeight-22);
     }
     return CONTINUATION_TABLE_BOTTOM;
   }
@@ -404,6 +396,8 @@
     let page=pageShell(baseTitle);
     root.appendChild(page);
     addMetaRows(page,d,type);
+    // Reserve the first-page footer before measuring any report rows.
+    if((d.images||[]).length<=1)addSignatures(page,d);
     pages.push(page);
 
     for(const section of sections){
@@ -451,22 +445,6 @@
       }
     }
 
-    let signaturePage=pages[pages.length-1];
-    addSignatures(signaturePage,d);
-
-    // إذا لم تتسع التوقيعات في آخر صفحة محتوى، أنشئ صفحة متابعة أخيرة
-    // قبل الشواهد لتظهر فيها التوقيعات مرة واحدة فقط.
-    if(tableBottom(signaturePage)>tableLimit(signaturePage)){
-      const sign=signaturePage.querySelector('.ipr-report-sign');
-      if(sign)sign.remove();
-
-      signaturePage=pageShell('متابعة '+baseTitle);
-      signaturePage.classList.add('ipr-signature-only-page');
-      root.appendChild(signaturePage);
-      addSignatures(signaturePage,d);
-      pages.push(signaturePage);
-    }
-
     return pages;
   }
 
@@ -474,7 +452,7 @@
     const type=selectedReportTypeImage();
     const imgs=(d.images||[]).slice(0,12);
     const titles=(d.evidenceTitles||[]).slice(0,12);
-    const count=Math.max(1,Math.ceil(imgs.length/4));
+    const count=Math.ceil(imgs.length/4);
     const pages=[];
 
     for(let p=0;p<count;p++){
@@ -482,12 +460,12 @@
       page.className='ipr-page';
       page.setAttribute('dir','rtl');
       let cards='';
-      for(let i=0;i<4;i++){
+      for(let i=0;i<4 && p*4+i<imgs.length;i++){
         const idx=p*4+i;
-        const src=imgs[idx]||'';
+        const src=imgs[idx];
         const cap=String(titles[idx]||'').trim();
         cards+=`<div class="ipr-card ${cap?'ipr-cap':''}">
-          ${src?`<div class="ipr-media"><img alt="" src="${src}"></div>`:'<div class="ipr-media ipr-media-empty"></div>'}
+          <div class="ipr-media"><img alt="" src="${src}"></div>
           ${cap?`<div class="ipr-caption">${esc(cap)}</div>`:''}
         </div>`;
       }
@@ -505,16 +483,11 @@
         <div class="ipr-line"></div>
         <div class="ipr-e-title">${esc(evidenceTitleImage(d,type))}</div>
         <div class="ipr-e-sub">${esc(d.date||'')}</div>
-        <div class="ipr-grid">${cards}</div>
-        <div class="ipr-e-signline"></div>
+        <div class="ipr-grid${imgs.length-p*4<=2?' ipr-one-row':''}">${cards}</div>
+        ${imgs.length>1 && p===count-1?'<div class="ipr-e-signline"><div class="ipr-sign">'+approvalTailHtml(d)+'</div></div>':''}
         <div class="ipr-bottom"></div>
       `;
       root.appendChild(page);
-      const line=page.querySelector('.ipr-e-signline');
-      const wrap=document.createElement('div');
-      wrap.className='ipr-sign';
-      wrap.innerHTML=approvalTailHtml(d);
-      line.appendChild(wrap);
       pages.push(page);
     }
     return pages;
@@ -552,7 +525,7 @@
     const signContentHeight=Math.max(sign.offsetHeight,58);
     const evidenceHeight=title?178:160;
     const mergedHeight=evidenceHeight+14+signContentHeight;
-    const safeBottom=CSS_H-48;
+    const safeBottom=CSS_H-58;
 
     // الدمج لا يتم إلا إذا استوعبت الصفحة الباركود والاعتمادات بدون ضغط أو تداخل.
     if(tableBottomY+22+mergedHeight>safeBottom)return false;
@@ -569,6 +542,11 @@
 
     sign.classList.add('ipr-with-inline-evidence');
     sign.append(evidence,content);
+    if(tableBottomY+22+sign.offsetHeight>safeBottom){
+      sign.replaceChildren(...content.childNodes);
+      sign.classList.remove('ipr-with-inline-evidence');
+      return false;
+    }
     evidencePage.remove();
     return true;
   }
@@ -611,21 +589,17 @@
     return new Promise(resolve=>requestAnimationFrame(()=>resolve()));
   }
 
-  async function settleVirtualLayout(root,reportPages=[]){
+  async function settleVirtualLayout(root){
     // Safari على الجوال قد يحتاج أكثر من دورة رسم حتى تثبت قياسات الخطوط والسطور.
     void root.offsetWidth;
     await nextAnimationFrame();
     void root.offsetHeight;
     await nextAnimationFrame();
 
-    // قياس التوقيعات مرة أولى بعد استقرار النص.
-    if(reportPages[0]) positionSignaturesAfterTable(reportPages[0]);
 
     void root.offsetWidth;
     await nextAnimationFrame();
 
-    // ثم إعادة القياس مرة ثانية مباشرة قبل الالتقاط.
-    if(reportPages[0]) positionSignaturesAfterTable(reportPages[0]);
   }
 
   async function waitForImages(root){
@@ -698,7 +672,7 @@
     try{
       // المرور الأول يهيئ Safari/Chrome Mobile لحسابات الخط والسطور الفعلية.
       const warmupPages=buildReportPages(root,d);
-      await settleVirtualLayout(root,warmupPages);
+      await settleVirtualLayout(root);
       warmupPages.forEach(p=>p.remove());
 
       // المرور الثاني هو الذي نعتمد عليه في التقسيم النهائي.
@@ -710,7 +684,7 @@
       void root.offsetHeight;
       await nextAnimationFrame();
       await ensureReportFontsReady();
-      await settleVirtualLayout(root,reportPages);
+      await settleVirtualLayout(root);
 
       const mergedSingleBarcode=tryMergeSingleBarcodeEvidence(reportPages,evidencePages,d);
       if(mergedSingleBarcode){
@@ -726,7 +700,6 @@
         if(typeof show==='function') show('جارٍ تجهيز صفحة '+(i+1)+' من '+pages.length+' بدقة 300 DPI...');
         void pages[i].offsetHeight;
         await nextAnimationFrame();
-        if(i===0) positionSignaturesAfterTable(reportPages[0]);
         const jpgBytes=await renderPageToJpeg(pages[i]);
         const img=await doc.embedJpg(jpgBytes);
         const p=doc.addPage([PDF_W,PDF_H]);
