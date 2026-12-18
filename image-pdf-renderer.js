@@ -216,8 +216,8 @@
       .ipr-sign-content{direction:rtl;min-width:0}
       .ipr-inline-evidence{direction:rtl;width:100%;text-align:center;margin:0 auto 14px}
       .ipr-inline-evidence-label{font-size:13px;font-weight:700;color:${title};margin-bottom:6px}
-      .ipr-inline-evidence-frame{width:138px;height:138px;margin:0 auto;border:1.5px solid #c7c7c7;border-radius:8px;padding:7px;background:#fff;display:flex;align-items:center;justify-content:center}
-      .ipr-inline-evidence-frame img{display:block;width:100%;height:100%;object-fit:contain;background:#fff}
+      .ipr-inline-evidence-frame{width:fit-content;max-width:100%;height:150px;margin:0 auto;border:1.5px solid #c7c7c7;border-radius:8px;padding:7px;background:#fff;display:flex;align-items:center;justify-content:center}
+      .ipr-inline-evidence-frame img{display:block;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain;background:#fff}
       .ipr-inline-evidence-caption{margin-top:5px;font-size:11.5px;line-height:1.35;color:#333;font-weight:500;max-height:31px;overflow:hidden}
       .ipr-preparer-row{text-align:right;padding:0 8px 12px 8px;white-space:nowrap}
       .ipr-preparer-row .ipr-sign-label{display:inline;margin:0 0 0 6px}
@@ -300,7 +300,14 @@
   function addSignatures(page,d){
     const wrap=document.createElement('div');
     wrap.className='ipr-sign ipr-report-sign';
-    wrap.innerHTML=approvalTailHtml(d);
+    const caption=String(d.evidenceTitles?.[0]||'').trim();
+    const single=d.images?.length===1?`
+      <div class="ipr-inline-evidence">
+        <div class="ipr-inline-evidence-label">الشاهد</div>
+        <div class="ipr-inline-evidence-frame"><img alt="الشاهد" src="${esc(d.images[0])}"></div>
+        ${caption?'<div class="ipr-inline-evidence-caption">'+esc(caption)+'</div>':''}
+      </div>`:'';
+    wrap.innerHTML=single+approvalTailHtml(d);
     page.appendChild(wrap);
   }
 
@@ -452,6 +459,7 @@
     const type=selectedReportTypeImage();
     const imgs=(d.images||[]).slice(0,12);
     const titles=(d.evidenceTitles||[]).slice(0,12);
+    if(imgs.length<2)return [];
     const count=Math.ceil(imgs.length/4);
     const pages=[];
 
@@ -493,63 +501,6 @@
     return pages;
   }
 
-  function isBarcodeLikeEvidence(img,title){
-    if(!img)return false;
-    const w=Number(img.naturalWidth)||0;
-    const h=Number(img.naturalHeight)||0;
-    if(!w||!h)return false;
-
-    const ratio=w/h;
-    const caption=String(title||'').trim().toLowerCase();
-    const hinted=/بار\s*كود|qr|كيو\s*آر|كيو\s*ار/.test(caption);
-
-    // أغلب QR والباركود المستخدم كشاهد يكون مربعًا أو قريبًا من المربع.
-    return hinted || (ratio>=0.78 && ratio<=1.28);
-  }
-
-  function tryMergeSingleBarcodeEvidence(reportPages,evidencePages,d){
-    const imgs=(d.images||[]).slice(0,12);
-    if(imgs.length!==1 || reportPages.length!==1 || evidencePages.length!==1)return false;
-
-    const reportPage=reportPages[0];
-    const evidencePage=evidencePages[0];
-    const sourceImg=evidencePage.querySelector('.ipr-card img');
-    const title=String((d.evidenceTitles||[])[0]||'').trim();
-    if(!isBarcodeLikeEvidence(sourceImg,title))return false;
-
-    const sign=reportPage.querySelector('.ipr-report-sign');
-    const table=reportPage.querySelector('.ipr-table table');
-    if(!sign||!table)return false;
-
-    const tableBottomY=tableBottom(reportPage);
-    const signContentHeight=Math.max(sign.offsetHeight,58);
-    const evidenceHeight=title?178:160;
-    const mergedHeight=evidenceHeight+14+signContentHeight;
-    const safeBottom=CSS_H-58;
-
-    // الدمج لا يتم إلا إذا استوعبت الصفحة الباركود والاعتمادات بدون ضغط أو تداخل.
-    if(tableBottomY+22+mergedHeight>safeBottom)return false;
-
-    const content=document.createElement('div');
-    content.className='ipr-sign-content';
-    while(sign.firstChild)content.appendChild(sign.firstChild);
-
-    const evidence=document.createElement('div');
-    evidence.className='ipr-inline-evidence';
-    evidence.innerHTML='<div class="ipr-inline-evidence-label">الشاهد</div>'
-      +'<div class="ipr-inline-evidence-frame"><img alt="شاهد باركود" src="'+sourceImg.src+'"></div>'
-      +(title?'<div class="ipr-inline-evidence-caption">'+esc(title)+'</div>':'');
-
-    sign.classList.add('ipr-with-inline-evidence');
-    sign.append(evidence,content);
-    if(tableBottomY+22+sign.offsetHeight>safeBottom){
-      sign.replaceChildren(...content.childNodes);
-      sign.classList.remove('ipr-with-inline-evidence');
-      return false;
-    }
-    evidencePage.remove();
-    return true;
-  }
   function classifyEvidenceCards(root){
     root.querySelectorAll('.ipr-card img').forEach(img=>{
       const card=img.closest('.ipr-card');
@@ -686,14 +637,22 @@
       await ensureReportFontsReady();
       await settleVirtualLayout(root);
 
-      const mergedSingleBarcode=tryMergeSingleBarcodeEvidence(reportPages,evidencePages,d);
-      if(mergedSingleBarcode){
-        await waitForImages(root);
-        void root.offsetHeight;
-        await nextAnimationFrame();
+      // The first page already reserved the minimum frame before pagination.
+      // Enlarge the single image only within the space left above approvals.
+      const first=reportPages[0];
+      const frame=first.querySelector('.ipr-inline-evidence-frame');
+      if(frame){
+        const extra=Math.max(0,Math.floor(tableLimit(first)-tableBottom(first)-4));
+        const height=Math.min(306,150+extra);
+        const img=frame.querySelector('img');
+        const ratio=img.naturalWidth/Math.max(1,img.naturalHeight)||1;
+        const scale=Math.min(height-18,540/ratio);
+        img.style.width=Math.round(scale*ratio)+'px';
+        img.style.height=Math.round(scale)+'px';
+        frame.style.height=(Math.round(scale)+18)+'px';
+        frame.style.width=(Math.round(scale*ratio)+18)+'px';
       }
-
-      const pages=mergedSingleBarcode?[...reportPages]:[...reportPages,...evidencePages];
+      const pages=[...reportPages,...evidencePages];
 
       const doc=await PDFLib.PDFDocument.create();
       for(let i=0;i<pages.length;i++){
